@@ -1,0 +1,83 @@
+version: "3.8"
+
+x-common:
+  database: &db-environment
+    MYSQL_PASSWORD: &db-password "ptero123"
+    MYSQL_ROOT_PASSWORD: "root123"
+
+  panel: &panel-environment
+    APP_URL: "https://your-panel-url-here"   # ganti dengan URL codespaces port 80
+    APP_TIMEZONE: "UTC"
+    APP_SERVICE_AUTHOR: "noreply@example.com"
+    TRUSTED_PROXIES: "*"
+    RECAPTCHA_ENABLED: "false"   # 🔥 Disable captcha
+
+  mail: &mail-environment
+    MAIL_FROM: "noreply@example.com"
+    MAIL_DRIVER: "smtp"
+    MAIL_HOST: "mail"
+    MAIL_PORT: "1025"
+    MAIL_USERNAME: ""
+    MAIL_PASSWORD: ""
+    MAIL_ENCRYPTION: "true"
+
+services:
+  database:
+    image: mariadb:10.5
+    restart: always
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      <<: *db-environment
+      MYSQL_DATABASE: "panel"
+      MYSQL_USER: "pterodactyl"
+    volumes:
+      - ./data/database:/var/lib/mysql
+
+  cache:
+    image: redis:alpine
+    restart: always
+
+  panel:
+    image: ghcr.io/pterodactyl/panel:latest
+    restart: always
+    depends_on:
+      - database
+      - cache
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      <<: [*panel-environment, *mail-environment]
+      DB_PASSWORD: *db-password
+      APP_ENV: "production"
+      APP_ENVIRONMENT_ONLY: "false"
+      CACHE_DRIVER: "redis"
+      SESSION_DRIVER: "redis"
+      QUEUE_DRIVER: "redis"
+      REDIS_HOST: "cache"
+      DB_HOST: "database"
+      DB_PORT: "3306"
+    volumes:
+      - ./data/panel/var:/app/var
+      - ./data/panel/logs:/app/storage/logs
+      - ./data/panel/nginx:/etc/nginx/http.d
+      - ./data/panel/certs:/etc/letsencrypt
+
+  wings:
+    image: ghcr.io/pterodactyl/wings:latest
+    restart: always
+    depends_on:
+      - panel
+    ports:
+      - "8080:8080"   # API Wings
+      - "2022:2022"   # SFTP
+    volumes:
+      - ./data/wings:/etc/pterodactyl
+      - ./data/servers:/var/lib/pterodactyl
+      - /var/run/docker.sock:/var/run/docker.sock
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
